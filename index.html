@@ -1,0 +1,947 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Currents &middot; AppADay 065</title>
+<meta name="description" content="Turn from-to-amount flows into a proportional Sankey diagram.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0c1a20;
+    --bg2:#0f2129;
+    --panel:#132a33;
+    --panel2:#16323c;
+    --line:#21414c;
+    --ink:#e8f2f2;
+    --muted:#8ca8b0;
+    --faint:#5f7d86;
+    --accent:#2dd4bf;
+    --accent-ink:#052a26;
+    --danger:#fb7185;
+    --radius:12px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:
+      radial-gradient(1200px 600px at 15% -10%, #123039 0%, transparent 60%),
+      radial-gradient(1000px 700px at 100% 110%, #0f2731 0%, transparent 55%),
+      var(--bg);
+    color:var(--ink);
+    font-family:'Inter',system-ui,sans-serif;
+    min-height:100dvh;
+    display:flex;
+    flex-direction:column;
+    -webkit-font-smoothing:antialiased;
+    padding-bottom:env(safe-area-inset-bottom);
+  }
+  a{color:inherit}
+
+  header.bar{
+    display:flex;align-items:center;gap:14px;
+    padding:14px clamp(14px,3vw,26px);
+    border-bottom:1px solid var(--line);
+    background:linear-gradient(180deg,rgba(19,42,51,.55),rgba(19,42,51,0));
+    flex-wrap:wrap;
+  }
+  .num{
+    font-family:'Space Mono',monospace;font-weight:700;font-size:13px;
+    color:var(--accent-ink);background:var(--accent);
+    padding:4px 9px;border-radius:7px;letter-spacing:.5px;
+  }
+  .brand{display:flex;flex-direction:column;line-height:1.05}
+  .brand .name{font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:20px;letter-spacing:-.01em}
+  .brand .tag{font-size:11.5px;color:var(--muted);letter-spacing:.14em;text-transform:uppercase}
+  .spacer{flex:1}
+  .back{
+    font-size:13px;color:var(--muted);text-decoration:none;
+    padding:7px 12px;border:1px solid var(--line);border-radius:999px;
+    transition:.18s;white-space:nowrap;
+  }
+  .back:hover{color:var(--ink);border-color:var(--accent);background:var(--panel)}
+
+  main{
+    flex:1;display:grid;gap:16px;
+    grid-template-columns:1fr 360px;
+    padding:16px clamp(14px,3vw,26px) 26px;
+    align-items:start;
+  }
+  @media (max-width:880px){
+    main{grid-template-columns:1fr}
+  }
+
+  .stage{
+    background:linear-gradient(180deg,var(--bg2),#0b171d);
+    border:1px solid var(--line);border-radius:var(--radius);
+    overflow:hidden;position:relative;min-height:420px;
+  }
+  .stage-tools{
+    display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+    padding:10px 12px;border-bottom:1px solid var(--line);
+    background:rgba(255,255,255,.015);
+  }
+  .chip{
+    font-size:12.5px;color:var(--muted);cursor:pointer;
+    padding:6px 11px;border-radius:999px;border:1px solid var(--line);
+    background:transparent;transition:.16s;font-family:inherit;
+  }
+  .chip:hover{color:var(--ink);border-color:var(--accent);background:var(--panel)}
+  .tool-spacer{flex:1}
+  .icon-btn{
+    font-size:12.5px;color:var(--ink);cursor:pointer;font-family:'Space Grotesk',sans-serif;font-weight:500;
+    padding:6px 12px;border-radius:8px;border:1px solid var(--line);
+    background:var(--panel);transition:.16s;
+  }
+  .icon-btn:hover{border-color:var(--accent);background:var(--panel2)}
+
+  .diagram{position:relative;width:100%;display:block}
+  .diagram svg{display:block;width:100%;height:auto}
+  .ribbon{fill-opacity:.5;transition:fill-opacity .18s ease;cursor:pointer}
+  .flowline{opacity:0;pointer-events:none}
+  .node rect{transition:.18s ease;cursor:pointer}
+  .node .lbl{font-family:'Space Grotesk',sans-serif;fill:var(--ink);font-weight:600}
+  .node .val{font-family:'Space Mono',monospace;fill:var(--muted)}
+  .node,.node *{transition:opacity .18s ease}
+
+  .diagram.focus .ribbon{fill-opacity:.07}
+  .diagram.focus .ribbon.active{fill-opacity:.92}
+  .diagram.focus .ribbon.active .flowline{opacity:1}
+  .diagram.focus .node{opacity:.22}
+  .diagram.focus .node.active{opacity:1}
+  @media (prefers-reduced-motion:reduce){
+    .flowline{animation:none!important}
+  }
+
+  .empty{
+    position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+    padding:30px;text-align:center;color:var(--faint);font-size:14.5px;line-height:1.6;
+  }
+  .hint{
+    padding:9px 14px;border-top:1px solid var(--line);
+    font-size:12px;color:var(--faint);letter-spacing:.02em;
+  }
+
+  .tooltip{
+    position:absolute;pointer-events:none;z-index:5;
+    background:#06131a;border:1px solid var(--accent);
+    color:var(--ink);font-size:12.5px;padding:7px 10px;border-radius:8px;
+    box-shadow:0 8px 24px rgba(0,0,0,.5);opacity:0;transform:translateY(4px);
+    transition:opacity .12s;max-width:240px;
+  }
+  .tooltip.show{opacity:1;transform:none}
+  .tooltip b{font-family:'Space Grotesk',sans-serif}
+  .tooltip .tv{font-family:'Space Mono',monospace;color:var(--accent)}
+
+  /* editor panel */
+  .editor{
+    background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
+    padding:16px;display:flex;flex-direction:column;gap:14px;position:sticky;top:16px;
+  }
+  @media (max-width:880px){.editor{position:static}}
+  .field-row{display:flex;gap:10px}
+  .field{flex:1;display:flex;flex-direction:column;gap:5px}
+  .field label{font-size:11px;color:var(--muted);letter-spacing:.1em;text-transform:uppercase}
+  input.txt{
+    background:var(--bg2);border:1px solid var(--line);color:var(--ink);
+    border-radius:8px;padding:9px 10px;font-size:16px;font-family:inherit;width:100%;
+    transition:.14s;
+  }
+  input.txt:focus{outline:none;border-color:var(--accent);background:#0c2028}
+  input.txt::placeholder{color:var(--faint)}
+
+  .flows-head{display:flex;align-items:center;justify-content:space-between}
+  .flows-head h2{margin:0;font-family:'Space Grotesk',sans-serif;font-size:15px;font-weight:600}
+  .flows-head .count{font-family:'Space Mono',monospace;font-size:12px;color:var(--faint)}
+  .flows{display:flex;flex-direction:column;gap:8px;max-height:44vh;overflow-y:auto;padding-right:2px}
+  @media (max-width:880px){.flows{max-height:none}}
+  .flow{
+    display:grid;grid-template-columns:1fr auto 1fr 68px 30px;gap:6px;align-items:center;
+  }
+  .flow .arrow{color:var(--faint);font-size:13px;text-align:center}
+  .flow input{padding:8px 8px}
+  .flow input.num{text-align:right;font-family:'Space Mono',monospace}
+  .rm{
+    background:transparent;border:none;color:var(--faint);cursor:pointer;
+    font-size:18px;line-height:1;padding:4px;border-radius:6px;transition:.14s;
+  }
+  .rm:hover{color:var(--danger);background:rgba(251,113,133,.1)}
+  .add{
+    background:transparent;border:1px dashed var(--line);color:var(--muted);
+    border-radius:8px;padding:9px;cursor:pointer;font-family:inherit;font-size:13px;transition:.16s;
+  }
+  .add:hover{border-color:var(--accent);color:var(--ink)}
+  .divider{height:1px;background:var(--line);margin:2px 0}
+  .btn-row{display:flex;gap:8px}
+  .btn{
+    flex:1;background:var(--bg2);border:1px solid var(--line);color:var(--ink);
+    border-radius:8px;padding:10px;cursor:pointer;font-family:'Space Grotesk',sans-serif;
+    font-weight:500;font-size:13px;transition:.16s;
+  }
+  .btn:hover{border-color:var(--accent);background:var(--panel2)}
+  .btn.ghost{color:var(--muted)}
+
+  .flows::-webkit-scrollbar{width:8px}
+  .flows::-webkit-scrollbar-thumb{background:var(--line);border-radius:8px}
+
+  .chip.imp{color:var(--accent);border-color:var(--accent)}
+  .chip.imp:hover{background:rgba(45,212,191,.12)}
+
+  .overlay{
+    position:fixed;inset:0;z-index:20;display:none;
+    align-items:center;justify-content:center;padding:18px;
+    background:rgba(4,12,16,.72);backdrop-filter:blur(3px);
+  }
+  .overlay.open{display:flex}
+  .modal{
+    width:min(560px,100%);max-height:88dvh;overflow:auto;
+    background:var(--panel);border:1px solid var(--line);border-radius:14px;
+    padding:20px;display:flex;flex-direction:column;gap:14px;
+    box-shadow:0 24px 60px rgba(0,0,0,.55);
+  }
+  .modal h2{margin:0;font-family:'Space Grotesk',sans-serif;font-size:18px;font-weight:600}
+  .modal p.lead{margin:0;color:var(--muted);font-size:13.5px;line-height:1.55}
+  .modal code{font-family:'Space Mono',monospace;color:var(--accent);font-size:12.5px}
+  .drop{
+    border:1.5px dashed var(--line);border-radius:10px;background:var(--bg2);
+    transition:.16s;
+  }
+  .drop.hot{border-color:var(--accent);background:#0c2028}
+  .drop textarea{
+    width:100%;min-height:150px;resize:vertical;border:none;background:transparent;
+    color:var(--ink);font-family:'Space Mono',monospace;font-size:13px;line-height:1.5;
+    padding:12px;outline:none;
+  }
+  .drop textarea::placeholder{color:var(--faint)}
+  .imp-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .status{font-size:13px;flex:1;min-width:140px}
+  .status.ok{color:var(--accent)}
+  .status.err{color:var(--danger)}
+  .status.dim{color:var(--faint)}
+  .modal-actions{display:flex;gap:8px;flex-wrap:wrap}
+  .modal-actions .btn{flex:1;min-width:120px}
+  .btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+  .btn.primary:hover{background:#3ee3cf;border-color:#3ee3cf}
+  .btn.primary:disabled,.btn:disabled{opacity:.4;cursor:not-allowed}
+</style>
+</head>
+<body>
+<header class="bar">
+  <span class="num">065</span>
+  <div class="brand">
+    <span class="name">Currents</span>
+    <span class="tag">Sankey flow diagrams</span>
+  </div>
+  <span class="spacer"></span>
+  <a class="back" href="https://augustineiacopelli.github.io/appaday/">&larr; AppADay</a>
+</header>
+
+<main>
+  <section class="stage">
+    <div class="stage-tools" id="presets">
+      <button class="chip" data-preset="budget">Monthly budget</button>
+      <button class="chip" data-preset="day">A day in hours</button>
+      <button class="chip" data-preset="admissions">Admissions funnel</button>
+      <button class="chip imp" id="importBtn">Import data</button>
+      <span class="tool-spacer"></span>
+      <button class="icon-btn" id="dlSvg">Download SVG</button>
+      <button class="icon-btn" id="dlPng">PNG</button>
+    </div>
+    <div class="diagram" id="diagram">
+      <div class="tooltip" id="tip"></div>
+      <div class="empty" id="empty">Add a flow to begin &mdash; a source, a destination, and an amount.</div>
+    </div>
+    <div class="hint">Hover or tap any ribbon or node to trace it through the flow.</div>
+  </section>
+
+  <aside class="editor">
+    <div class="field-row">
+      <div class="field">
+        <label for="title">Title</label>
+        <input class="txt" id="title" type="text" placeholder="Untitled flow" autocomplete="off">
+      </div>
+      <div class="field" style="max-width:88px">
+        <label for="unit">Unit</label>
+        <input class="txt" id="unit" type="text" placeholder="$" autocomplete="off">
+      </div>
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="flows-head">
+      <h2>Flows</h2>
+      <span class="count" id="count"></span>
+    </div>
+    <div class="flows" id="flows"></div>
+    <button class="add" id="add">+ Add flow</button>
+
+    <div class="divider"></div>
+    <div class="btn-row">
+      <button class="btn ghost" id="reset">Reset</button>
+      <button class="btn" id="clear">Clear all</button>
+    </div>
+  </aside>
+</main>
+
+<div class="overlay" id="overlay">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="impTitle">
+    <h2 id="impTitle">Import flows</h2>
+    <p class="lead">Paste or drop a table with three columns &mdash; <code>source, target, amount</code> &mdash; as CSV or TSV. A header row is optional. A JSON array of <code>{source, target, value}</code> objects works too.</p>
+    <div class="drop" id="drop">
+      <textarea id="impText" placeholder="Salary, Rent, 1400&#10;Salary, Groceries, 600&#10;Salary, Savings, 700" spellcheck="false"></textarea>
+    </div>
+    <div class="imp-row">
+      <span class="status dim" id="impStatus">Waiting for data.</span>
+      <button class="btn" id="impFileBtn">Choose file</button>
+      <input type="file" id="impFile" accept=".csv,.tsv,.txt,.json" style="display:none">
+    </div>
+    <div class="modal-actions">
+      <button class="btn ghost" id="impCancel">Cancel</button>
+      <button class="btn" id="impAppend" disabled>Add to flows</button>
+      <button class="btn primary" id="impReplace" disabled>Replace flows</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  "use strict";
+
+  var ARROW = "\u2192";
+  var TIMES = "\u00d7";
+
+  var PALETTE = ['#2dd4bf','#38bdf8','#a78bfa','#f0a020','#fb7185','#a3e635','#f472b6','#22d3ee','#facc15','#818cf8','#4ade80','#fca5a5'];
+
+  var PRESETS = {
+    budget: { title:"Monthly budget", unit:"$", flows:[
+      ["Salary","Needs",2500],["Salary","Wants",1000],["Salary","Savings",700],
+      ["Needs","Rent",1400],["Needs","Groceries",600],["Needs","Utilities",500],
+      ["Wants","Dining",450],["Wants","Subscriptions",150],["Wants","Shopping",400],
+      ["Savings","Emergency",400],["Savings","Retirement",300]
+    ]},
+    day: { title:"A day in hours", unit:"h", flows:[
+      ["Day","Sleep",8],["Day","Work",8],["Day","Family",3],
+      ["Day","Meals",2],["Day","Fitness",1],["Day","Faith",1],["Day","Leisure",1],
+      ["Work","Focus",4],["Work","Meetings",3],["Work","Email",1]
+    ]},
+    admissions: { title:"Admissions funnel", unit:"", flows:[
+      ["Prospects","Applied",2400],["Prospects","Lapsed",1600],
+      ["Applied","Admitted",1500],["Applied","Denied",900],
+      ["Admitted","Enrolled",620],["Admitted","Declined",880]
+    ]}
+  };
+
+  var state = { title:"", unit:"", flows:[] };
+  var pinned = null;
+
+  var flowsEl = document.getElementById('flows');
+  var diagram = document.getElementById('diagram');
+  var tip = document.getElementById('tip');
+  var emptyEl = document.getElementById('empty');
+  var titleEl = document.getElementById('title');
+  var unitEl = document.getElementById('unit');
+  var countEl = document.getElementById('count');
+  var svgEl = null;
+
+  var STORE = 'currents.v1';
+  function save(){ try{ localStorage.setItem(STORE, JSON.stringify(state)); }catch(e){} }
+  function load(){
+    try{
+      var raw = localStorage.getItem(STORE);
+      if(raw){ var d = JSON.parse(raw); if(d && Array.isArray(d.flows)){ return d; } }
+    }catch(e){}
+    return null;
+  }
+
+  function esc(s){ return String(s).replace(/[&<>"']/g,function(c){
+    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+  }); }
+
+  function fmt(n){
+    var num = (Math.round(n*100)/100).toLocaleString();
+    var u = state.unit || '';
+    if(!u) return num;
+    if(u === '$' || u === '#') return u + num;
+    return num + ' ' + u;
+  }
+
+  // ---------- editor rows ----------
+  function rowMarkup(f, i){
+    return '<div class="flow" data-i="'+i+'">'
+      + '<input class="txt from" type="text" placeholder="From" value="'+esc(f[0])+'" autocomplete="off">'
+      + '<span class="arrow">'+ARROW+'</span>'
+      + '<input class="txt to" type="text" placeholder="To" value="'+esc(f[1])+'" autocomplete="off">'
+      + '<input class="txt num amt" type="number" min="0" step="any" placeholder="0" value="'+(f[2]===''||f[2]==null?'':f[2])+'" inputmode="decimal">'
+      + '<button class="rm" title="Remove flow">'+TIMES+'</button>'
+      + '</div>';
+  }
+  function renderRows(){
+    flowsEl.innerHTML = state.flows.map(rowMarkup).join('');
+    countEl.textContent = state.flows.length + (state.flows.length===1?' flow':' flows');
+  }
+
+  function readState(){
+    state.title = titleEl.value;
+    state.unit = unitEl.value.trim();
+    var rows = flowsEl.querySelectorAll('.flow');
+    state.flows = [];
+    for(var i=0;i<rows.length;i++){
+      var from = rows[i].querySelector('.from').value;
+      var to = rows[i].querySelector('.to').value;
+      var amt = rows[i].querySelector('.amt').value;
+      state.flows.push([from, to, amt===''?'':parseFloat(amt)]);
+    }
+  }
+
+  // ---------- layout ----------
+  function computeLayout(flows, W, H){
+    var padTop=44, padBottom=22, gap=14, nodeW=16, minH=2;
+    var gutter = Math.max(56, Math.min(112, W*0.16));
+    var regionL = gutter, regionR = W - gutter;
+
+    var nameIdx = {}, nodes = [];
+    function idx(name){
+      name = String(name).trim();
+      if(!(name in nameIdx)){ nameIdx[name] = nodes.length; nodes.push({name:name, inL:[], outL:[]}); }
+      return nameIdx[name];
+    }
+    // aggregate parallel links
+    var agg = {};
+    for(var i=0;i<flows.length;i++){
+      var f = flows[i];
+      if(!f[0] || !f[1]) continue;
+      var v = +f[2];
+      if(!(v>0)) continue;
+      var s = idx(f[0]), t = idx(f[1]);
+      if(s===t) continue;
+      var k = s+'>'+t;
+      agg[k] = (agg[k]||0) + v;
+    }
+    var links = [];
+    for(var key in agg){
+      var p = key.split('>');
+      links.push({source:+p[0], target:+p[1], value:agg[key]});
+    }
+    if(nodes.length===0 || links.length===0) return null;
+
+    for(var li=0; li<links.length; li++){ nodes[links[li].source].outL.push(li); nodes[links[li].target].inL.push(li); }
+
+    // depth by longest path (bounded relaxation, cycle-safe)
+    var depth = nodes.map(function(){return 0;});
+    for(var it=0; it<nodes.length; it++){
+      var changed=false;
+      for(var l=0;l<links.length;l++){
+        if(depth[links[l].target] < depth[links[l].source]+1){ depth[links[l].target]=depth[links[l].source]+1; changed=true; }
+      }
+      if(!changed) break;
+    }
+    var maxDepth=0; for(var d0=0;d0<depth.length;d0++) if(depth[d0]>maxDepth) maxDepth=depth[d0];
+    // pull sinks to the last column
+    for(var n0=0;n0<nodes.length;n0++){ if(nodes[n0].outL.length===0 && nodes[n0].inL.length>0) depth[n0]=maxDepth; }
+
+    var cols=[]; for(var c0=0;c0<=maxDepth;c0++) cols.push([]);
+    for(var n1=0;n1<nodes.length;n1++) cols[depth[n1]].push(n1);
+
+    for(var n2=0;n2<nodes.length;n2++){
+      var si=0, so=0, a;
+      for(a=0;a<nodes[n2].inL.length;a++) si+=links[nodes[n2].inL[a]].value;
+      for(a=0;a<nodes[n2].outL.length;a++) so+=links[nodes[n2].outL[a]].value;
+      nodes[n2].value = Math.max(si,so);
+      nodes[n2].color = PALETTE[n2 % PALETTE.length];
+    }
+
+    var colCount = cols.length;
+    var xStep = colCount>1 ? (regionR - nodeW - regionL)/(colCount-1) : 0;
+    for(var cc=0;cc<colCount;cc++){
+      var xx = colCount>1 ? regionL + cc*xStep : (regionL+regionR-nodeW)/2;
+      for(var q=0;q<cols[cc].length;q++) nodes[cols[cc][q]].x = xx;
+    }
+
+    var availTotal = H - padTop - padBottom;
+    var scale = Infinity;
+    for(var s1=0;s1<cols.length;s1++){
+      if(cols[s1].length===0) continue;
+      var totalGap=(cols[s1].length-1)*gap;
+      var cval=0; for(var s2=0;s2<cols[s1].length;s2++) cval+=nodes[cols[s1][s2]].value;
+      if(cval<=0) continue;
+      scale = Math.min(scale, (availTotal-totalGap)/cval);
+    }
+    if(!isFinite(scale) || scale<=0) scale=1;
+
+    function positionColumn(col){
+      var totalH=0, m;
+      for(m=0;m<col.length;m++) totalH += Math.max(nodes[col[m]].value*scale, minH);
+      totalH += (col.length-1)*gap;
+      var y = padTop + (availTotal - totalH)/2;
+      for(m=0;m<col.length;m++){
+        var h = Math.max(nodes[col[m]].value*scale, minH);
+        nodes[col[m]].y0=y; nodes[col[m]].y1=y+h; nodes[col[m]].h=h; y += h+gap;
+      }
+    }
+    for(var pc=0;pc<cols.length;pc++) positionColumn(cols[pc]);
+
+    function centroid(ni, useIn){
+      var arr = useIn ? nodes[ni].inL : nodes[ni].outL;
+      if(arr.length===0) return nodes[ni].y0 + nodes[ni].h/2;
+      var s=0,w=0;
+      for(var z=0;z<arr.length;z++){
+        var other = useIn ? links[arr[z]].source : links[arr[z]].target;
+        var oc = nodes[other].y0 + nodes[other].h/2;
+        s += oc*links[arr[z]].value; w += links[arr[z]].value;
+      }
+      return w ? s/w : nodes[ni].y0 + nodes[ni].h/2;
+    }
+    function order(col, useIn){
+      col.sort(function(a,b){ return centroid(a,useIn) - centroid(b,useIn); });
+      positionColumn(col);
+    }
+    for(var sweep=0; sweep<5; sweep++){
+      for(var f1=1; f1<cols.length; f1++) order(cols[f1], true);
+      for(var f2=cols.length-2; f2>=0; f2--) order(cols[f2], false);
+    }
+
+    for(var nn=0; nn<nodes.length; nn++){
+      var nd = nodes[nn];
+      nd.outL.sort(function(a,b){ return nodes[links[a].target].y0 - nodes[links[b].target].y0; });
+      nd.inL.sort(function(a,b){ return nodes[links[a].source].y0 - nodes[links[b].source].y0; });
+      var oy=nd.y0, k1;
+      for(k1=0;k1<nd.outL.length;k1++){ var lo=links[nd.outL[k1]]; var t1=lo.value*scale; lo.sy0=oy; lo.sy1=oy+t1; oy+=t1; }
+      var iy=nd.y0, k2;
+      for(k2=0;k2<nd.inL.length;k2++){ var lin=links[nd.inL[k2]]; var t2=lin.value*scale; lin.ty0=iy; lin.ty1=iy+t2; iy+=t2; }
+    }
+
+    return {nodes:nodes, links:links, cols:cols, depth:depth, maxDepth:maxDepth, nodeW:nodeW, W:W, H:H};
+  }
+
+  function ribbonPath(l, nodes, nodeW){
+    var x0 = nodes[l.source].x + nodeW;
+    var x1 = nodes[l.target].x;
+    var xc = (x0+x1)/2;
+    return 'M'+x0+','+l.sy0
+         + 'C'+xc+','+l.sy0+' '+xc+','+l.ty0+' '+x1+','+l.ty0
+         + 'L'+x1+','+l.ty1
+         + 'C'+xc+','+l.ty1+' '+xc+','+l.sy1+' '+x0+','+l.sy1+'Z';
+  }
+  function centerline(l, nodes, nodeW){
+    var x0 = nodes[l.source].x + nodeW;
+    var x1 = nodes[l.target].x;
+    var xc = (x0+x1)/2;
+    var y0 = (l.sy0+l.sy1)/2, y1 = (l.ty0+l.ty1)/2;
+    return 'M'+x0+','+y0+'C'+xc+','+y0+' '+xc+','+y1+' '+x1+','+y1;
+  }
+
+  function buildSVG(layout){
+    var W=layout.W, H=layout.H, nodes=layout.nodes, links=layout.links, nodeW=layout.nodeW;
+    var maxDepth=layout.maxDepth, depth=layout.depth;
+    var small = W < 520;
+    var nameSize = small?11:13, valSize = small?9:11;
+
+    var defs='<defs>';
+    for(var i=0;i<links.length;i++){
+      var l=links[i];
+      var x0=nodes[l.source].x+nodeW, x1=nodes[l.target].x;
+      defs += '<linearGradient id="g'+i+'" gradientUnits="userSpaceOnUse" x1="'+x0+'" y1="0" x2="'+x1+'" y2="0">'
+        + '<stop offset="0" stop-color="'+nodes[l.source].color+'"/>'
+        + '<stop offset="1" stop-color="'+nodes[l.target].color+'"/></linearGradient>';
+    }
+    defs+='</defs>';
+
+    var ribbons='';
+    for(var r=0;r<links.length;r++){
+      var lr=links[r];
+      var thick=Math.max(lr.value* (nodes[lr.source] ? (lr.sy1-lr.sy0)/lr.value : 1), 1);
+      ribbons += '<g class="ribbon" data-link="'+r+'" data-s="'+lr.source+'" data-t="'+lr.target+'" fill="url(#g'+r+')">'
+        + '<path d="'+ribbonPath(lr,nodes,nodeW)+'"/>'
+        + '<path class="flowline" d="'+centerline(lr,nodes,nodeW)+'" fill="none" stroke="#ffffff" stroke-opacity="0.55" stroke-width="1.6" stroke-dasharray="2 12" stroke-linecap="round">'
+        + '<animate attributeName="stroke-dashoffset" from="0" to="-140" dur="2.4s" repeatCount="indefinite"/></path>'
+        + '</g>';
+    }
+
+    var nodesM='';
+    for(var n=0;n<nodes.length;n++){
+      var nd=nodes[n];
+      var toLeft = depth[n]===maxDepth && maxDepth>0;
+      var lx = toLeft ? nd.x-7 : nd.x+nodeW+7;
+      var anchor = toLeft ? 'end' : 'start';
+      var midY = (nd.y0+nd.y1)/2;
+      nodesM += '<g class="node" data-node="'+n+'">'
+        + '<rect x="'+nd.x+'" y="'+nd.y0+'" width="'+nodeW+'" height="'+Math.max(nd.h,1)+'" rx="3" fill="'+nd.color+'"/>'
+        + '<text class="lbl" x="'+lx+'" y="'+(midY-2)+'" text-anchor="'+anchor+'" font-size="'+nameSize+'">'+esc(nd.name)+'</text>'
+        + '<text class="val" x="'+lx+'" y="'+(midY+valSize+2)+'" text-anchor="'+anchor+'" font-size="'+valSize+'">'+esc(fmt(nd.value))+'</text>'
+        + '</g>';
+    }
+
+    var titleTxt = state.title ? esc(state.title) : '';
+    var titleM = '';
+    if(titleTxt){
+      titleM = '<text x="'+ (Math.max(56,Math.min(112,W*0.16))-7) +'" y="24" font-family="Space Grotesk, sans-serif" font-size="15" font-weight="600" fill="#e8f2f2">'+titleTxt+'</text>';
+    }
+
+    return '<svg viewBox="0 0 '+W+' '+H+'" width="'+W+'" height="'+H+'" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Sankey flow diagram">'
+      + '<rect x="0" y="0" width="'+W+'" height="'+H+'" fill="#0b171d"/>'
+      + defs + ribbons + nodesM + titleM
+      + '</svg>';
+  }
+
+  var curLinks=[], curNodes=[];
+
+  function render(){
+    readState();
+    save();
+    countEl.textContent = state.flows.length + (state.flows.length===1?' flow':' flows');
+
+    var W = Math.max(300, Math.min(1120, diagram.clientWidth || 700));
+    var H = Math.max(360, Math.min(660, Math.round(W*0.62)));
+
+    var old = diagram.querySelector('svg');
+    if(old) old.remove();
+
+    var layout = computeLayout(state.flows, W, H);
+    if(!layout){
+      emptyEl.style.display='flex';
+      curLinks=[]; curNodes=[]; svgEl=null;
+      clearHighlight(true);
+      return;
+    }
+    emptyEl.style.display='none';
+    curLinks = layout.links; curNodes = layout.nodes;
+
+    diagram.insertAdjacentHTML('beforeend', buildSVG(layout));
+    svgEl = diagram.querySelector('svg');
+    clearHighlight(true);
+  }
+
+  // ---------- highlight / tooltip ----------
+  function clearHighlight(force){
+    if(pinned && !force) return;
+    diagram.classList.remove('focus');
+    if(svgEl){
+      var a = svgEl.querySelectorAll('.active');
+      for(var i=0;i<a.length;i++) a[i].classList.remove('active');
+    }
+    tip.classList.remove('show');
+    if(force) pinned=null;
+  }
+  function highlightLink(idx){
+    if(!svgEl) return;
+    clearHighlight(true);
+    diagram.classList.add('focus');
+    var l = curLinks[idx];
+    var g = svgEl.querySelector('.ribbon[data-link="'+idx+'"]');
+    if(g) g.classList.add('active');
+    var sn = svgEl.querySelector('.node[data-node="'+l.source+'"]');
+    var tn = svgEl.querySelector('.node[data-node="'+l.target+'"]');
+    if(sn) sn.classList.add('active');
+    if(tn) tn.classList.add('active');
+  }
+  function highlightNode(idx){
+    if(!svgEl) return;
+    clearHighlight(true);
+    diagram.classList.add('focus');
+    var nd = curNodes[idx];
+    var gn = svgEl.querySelector('.node[data-node="'+idx+'"]');
+    if(gn) gn.classList.add('active');
+    var i, l;
+    for(i=0;i<nd.outL.length;i++){ l=nd.outL[i]; act('.ribbon[data-link="'+l+'"]'); act('.node[data-node="'+curLinks[l].target+'"]'); }
+    for(i=0;i<nd.inL.length;i++){ l=nd.inL[i]; act('.ribbon[data-link="'+l+'"]'); act('.node[data-node="'+curLinks[l].source+'"]'); }
+    function act(sel){ var e=svgEl.querySelector(sel); if(e) e.classList.add('active'); }
+  }
+  function showTipLink(idx, x, y){
+    var l=curLinks[idx];
+    tip.innerHTML = '<b>'+esc(curNodes[l.source].name)+'</b> '+ARROW+' <b>'+esc(curNodes[l.target].name)+'</b><br><span class="tv">'+esc(fmt(l.value))+'</span>';
+    placeTip(x,y);
+  }
+  function showTipNode(idx, x, y){
+    var nd=curNodes[idx];
+    tip.innerHTML = '<b>'+esc(nd.name)+'</b><br><span class="tv">'+esc(fmt(nd.value))+'</span> total';
+    placeTip(x,y);
+  }
+  function placeTip(x,y){
+    var rect = diagram.getBoundingClientRect();
+    var lx = x - rect.left + 14, ly = y - rect.top + 14;
+    tip.classList.add('show');
+    var tw = tip.offsetWidth, th = tip.offsetHeight;
+    if(lx + tw > rect.width - 6) lx = x - rect.left - tw - 14;
+    if(ly + th > rect.height - 6) ly = y - rect.top - th - 14;
+    tip.style.left = Math.max(4,lx)+'px';
+    tip.style.top = Math.max(4,ly)+'px';
+  }
+
+  diagram.addEventListener('pointermove', function(e){
+    var g = e.target.closest ? e.target.closest('.ribbon, .node') : null;
+    if(!g){ if(!pinned) clearHighlight(); return; }
+    if(g.classList.contains('ribbon')){
+      var li=+g.getAttribute('data-link');
+      if(!pinned) highlightLink(li);
+      showTipLink(li, e.clientX, e.clientY);
+    } else {
+      var ni=+g.getAttribute('data-node');
+      if(!pinned) highlightNode(ni);
+      showTipNode(ni, e.clientX, e.clientY);
+    }
+  });
+  diagram.addEventListener('pointerleave', function(){ if(!pinned) clearHighlight(); });
+  diagram.addEventListener('click', function(e){
+    var g = e.target.closest ? e.target.closest('.ribbon, .node') : null;
+    if(!g){ pinned=null; clearHighlight(true); return; }
+    var isRib = g.classList.contains('ribbon');
+    var id = isRib ? +g.getAttribute('data-link') : +g.getAttribute('data-node');
+    var key = (isRib?'l':'n')+id;
+    if(pinned===key){ pinned=null; clearHighlight(true); return; }
+    pinned = key;
+    if(isRib){ highlightLink(id); showTipLink(id, e.clientX, e.clientY); }
+    else { highlightNode(id); showTipNode(id, e.clientX, e.clientY); }
+  });
+
+  // ---------- exports ----------
+  function svgString(){
+    if(!svgEl) return '';
+    var clone = svgEl.cloneNode(true);
+    clone.setAttribute('xmlns','http://www.w3.org/2000/svg');
+    var styleFonts = '<style>text{font-family:Inter,sans-serif} .lbl{font-family:"Space Grotesk",sans-serif;font-weight:600} .val{font-family:"Space Mono",monospace}</style>';
+    var s = new XMLSerializer().serializeToString(clone);
+    return s.replace('>', '>'+styleFonts);
+  }
+  function fname(ext){
+    var base = (state.title||'currents').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'') || 'currents';
+    return base+'.'+ext;
+  }
+  function downloadBlob(blob, name){
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href=url; a.download=name; document.body.appendChild(a); a.click();
+    setTimeout(function(){ URL.revokeObjectURL(url); a.remove(); },100);
+  }
+  document.getElementById('dlSvg').addEventListener('click', function(){
+    if(!svgEl) return;
+    downloadBlob(new Blob([svgString()], {type:'image/svg+xml'}), fname('svg'));
+  });
+  document.getElementById('dlPng').addEventListener('click', function(){
+    if(!svgEl) return;
+    try{
+      var data = 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svgString());
+      var img = new Image();
+      img.onload = function(){
+        var vb = svgEl.viewBox.baseVal;
+        var sc = 2;
+        var c = document.createElement('canvas');
+        c.width = vb.width*sc; c.height = vb.height*sc;
+        var ctx = c.getContext('2d');
+        ctx.fillStyle = '#0b171d'; ctx.fillRect(0,0,c.width,c.height);
+        ctx.drawImage(img,0,0,c.width,c.height);
+        c.toBlob(function(b){ if(b) downloadBlob(b, fname('png')); });
+      };
+      img.onerror = function(){};
+      img.src = data;
+    }catch(e){}
+  });
+
+  // ---------- controls ----------
+  var t;
+  function scheduleRender(){ clearTimeout(t); t=setTimeout(render,130); }
+
+  flowsEl.addEventListener('input', scheduleRender);
+  titleEl.addEventListener('input', scheduleRender);
+  unitEl.addEventListener('input', scheduleRender);
+
+  flowsEl.addEventListener('click', function(e){
+    if(e.target.classList.contains('rm')){
+      var row = e.target.closest('.flow');
+      var i = +row.getAttribute('data-i');
+      readState();
+      state.flows.splice(i,1);
+      renderRows(); render();
+    }
+  });
+  document.getElementById('add').addEventListener('click', function(){
+    readState();
+    state.flows.push(['','','']);
+    renderRows(); render();
+    var rows = flowsEl.querySelectorAll('.flow');
+    if(rows.length){ rows[rows.length-1].querySelector('.from').focus(); }
+  });
+  document.getElementById('clear').addEventListener('click', function(){
+    state.flows = [['','',''],['','',''],['','','']];
+    state.title=''; state.unit='';
+    titleEl.value=''; unitEl.value='';
+    renderRows(); render();
+  });
+  document.getElementById('reset').addEventListener('click', function(){ applyPreset('budget'); });
+
+  document.getElementById('presets').addEventListener('click', function(e){
+    var chip = e.target.closest('.chip');
+    if(!chip) return;
+    applyPreset(chip.getAttribute('data-preset'));
+  });
+  function applyPreset(key){
+    var p = PRESETS[key]; if(!p) return;
+    state.title = p.title; state.unit = p.unit;
+    state.flows = p.flows.map(function(f){ return [f[0],f[1],f[2]]; });
+    titleEl.value = state.title; unitEl.value = state.unit;
+    renderRows(); render();
+  }
+
+  var rt;
+  window.addEventListener('resize', function(){ clearTimeout(rt); rt=setTimeout(render,120); });
+
+  // ---------- import ----------
+  var overlay = document.getElementById('overlay');
+  var impText = document.getElementById('impText');
+  var impStatus = document.getElementById('impStatus');
+  var impReplace = document.getElementById('impReplace');
+  var impAppend = document.getElementById('impAppend');
+  var impFile = document.getElementById('impFile');
+  var dropZone = document.getElementById('drop');
+  var parsedFlows = [];
+
+  function numFrom(x){
+    if(typeof x === 'number') return x;
+    var v = parseFloat(String(x).replace(/[^0-9.\-]/g,''));
+    return isNaN(v) ? '' : v;
+  }
+  function splitLine(line, delim){
+    var out=[], cur='', q=false;
+    for(var i=0;i<line.length;i++){
+      var ch=line[i];
+      if(q){
+        if(ch==='"'){ if(line[i+1]==='"'){ cur+='"'; i++; } else { q=false; } }
+        else cur+=ch;
+      } else {
+        if(ch==='"') q=true;
+        else if(ch===delim){ out.push(cur); cur=''; }
+        else cur+=ch;
+      }
+    }
+    out.push(cur);
+    return out;
+  }
+  function detectDelim(line){
+    var cands=['\t',';',','];
+    var best=',', n=-1;
+    for(var i=0;i<cands.length;i++){
+      var c=line.split(cands[i]).length-1;
+      if(c>n){ n=c; best=cands[i]; }
+    }
+    return best;
+  }
+  function parseImport(text){
+    text=(text||'').trim();
+    if(!text) return {flows:[], error:null};
+    var first=text.charAt(0);
+    if(first==='[' || first==='{'){
+      try{
+        var data=JSON.parse(text);
+        var arr=Array.isArray(data)?data:(data.links||data.flows||data.data||[]);
+        var out=[];
+        for(var i=0;i<arr.length;i++){
+          var o=arr[i];
+          if(Array.isArray(o)){ if(o.length>=3) out.push([String(o[0]).trim(),String(o[1]).trim(),numFrom(o[2])]); }
+          else if(o && typeof o==='object'){
+            var s=o.source; if(s==null)s=o.from; if(s==null)s=o.src;
+            var t=o.target; if(t==null)t=o.to; if(t==null)t=o.dest;
+            var v=o.value; if(v==null)v=o.amount; if(v==null)v=o.amt; if(v==null)v=o.weight; if(v==null)v=o.hours;
+            if(s!=null && t!=null) out.push([String(s).trim(),String(t).trim(),numFrom(v)]);
+          }
+        }
+        return {flows:out, error: out.length?null:'No source, target, value entries in that JSON.'};
+      }catch(e){ return {flows:[], error:'That looked like JSON but could not be read.'}; }
+    }
+    var lines=text.split(/\r\n|\r|\n/).filter(function(l){return l.trim()!=='';});
+    if(!lines.length) return {flows:[], error:null};
+    var delim=detectDelim(lines[0]);
+    var rows=lines.map(function(l){ return splitLine(l,delim); });
+    var start=0;
+    if(rows.length>1){
+      var probe=rows[0][2];
+      var pn = probe==null ? NaN : parseFloat(String(probe).replace(/[^0-9.\-]/g,''));
+      if(isNaN(pn)) start=1;
+    }
+    var out=[];
+    for(var r=start;r<rows.length;r++){
+      var c=rows[r];
+      if(c.length<3) continue;
+      var from=String(c[0]).trim(), to=String(c[1]).trim();
+      if(!from && !to) continue;
+      out.push([from, to, numFrom(c[2])]);
+    }
+    return {flows:out, error: out.length?null:'Expected rows of source, target, amount.'};
+  }
+  function previewImport(){
+    var res=parseImport(impText.value);
+    parsedFlows=res.flows;
+    var valid=parsedFlows.filter(function(f){return f[0]&&f[1]&&(+f[2]>0);}).length;
+    if(res.error){
+      impStatus.className='status err'; impStatus.textContent=res.error;
+      impReplace.disabled=true; impAppend.disabled=true;
+    } else if(parsedFlows.length===0){
+      impStatus.className='status dim'; impStatus.textContent='Waiting for data.';
+      impReplace.disabled=true; impAppend.disabled=true;
+    } else {
+      impStatus.className='status ok';
+      impStatus.textContent='Ready: '+parsedFlows.length+(parsedFlows.length===1?' flow':' flows')
+        +(valid<parsedFlows.length?' ('+valid+' with a positive amount)':'');
+      impReplace.disabled=false; impAppend.disabled=false;
+    }
+  }
+  function openImport(){
+    overlay.classList.add('open');
+    setTimeout(function(){ impText.focus(); },30);
+    previewImport();
+  }
+  function closeImport(){ overlay.classList.remove('open'); }
+
+  document.getElementById('importBtn').addEventListener('click', openImport);
+  document.getElementById('impCancel').addEventListener('click', closeImport);
+  overlay.addEventListener('click', function(e){ if(e.target===overlay) closeImport(); });
+  document.addEventListener('keydown', function(e){ if(e.key==='Escape' && overlay.classList.contains('open')) closeImport(); });
+  impText.addEventListener('input', previewImport);
+
+  document.getElementById('impFileBtn').addEventListener('click', function(){ impFile.click(); });
+  impFile.addEventListener('change', function(){
+    var f=impFile.files && impFile.files[0]; if(!f) return;
+    var reader=new FileReader();
+    reader.onload=function(){ impText.value=String(reader.result); previewImport(); };
+    reader.readAsText(f);
+    impFile.value='';
+  });
+  ['dragenter','dragover'].forEach(function(ev){
+    dropZone.addEventListener(ev, function(e){ e.preventDefault(); dropZone.classList.add('hot'); });
+  });
+  ['dragleave','drop'].forEach(function(ev){
+    dropZone.addEventListener(ev, function(e){ e.preventDefault(); dropZone.classList.remove('hot'); });
+  });
+  dropZone.addEventListener('drop', function(e){
+    var f=e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]; if(!f) return;
+    var reader=new FileReader();
+    reader.onload=function(){ impText.value=String(reader.result); previewImport(); };
+    reader.readAsText(f);
+  });
+
+  impReplace.addEventListener('click', function(){
+    if(!parsedFlows.length) return;
+    state.flows=parsedFlows.map(function(f){ return [f[0],f[1],f[2]]; });
+    renderRows(); render(); closeImport();
+  });
+  impAppend.addEventListener('click', function(){
+    if(!parsedFlows.length) return;
+    readState();
+    state.flows=state.flows.concat(parsedFlows.map(function(f){ return [f[0],f[1],f[2]]; }));
+    renderRows(); render(); closeImport();
+  });
+
+  // ---------- init ----------
+  var saved = load();
+  if(saved){
+    state = { title:saved.title||'', unit:saved.unit||'', flows:(saved.flows||[]).map(function(f){return [f[0]||'',f[1]||'',(f[2]===''||f[2]==null)?'':f[2]];}) };
+    if(state.flows.length===0) state.flows=[['','','']];
+    titleEl.value = state.title; unitEl.value = state.unit;
+    renderRows(); render();
+  } else {
+    applyPreset('budget');
+  }
+})();
+</script>
+</body>
+</html>
